@@ -628,8 +628,14 @@ class BatchAPIClient:
         endpoint_alias: str,
         purpose: str = "batch",
         expires_after_seconds: Optional[int] = None,
+        *,
+        target_model_names: list[str] | tuple[str, ...] = (),
     ) -> Dict[str, Any]:
-        """Upload a memory-backed JSONL payload with optional provider retention."""
+        """Upload in-memory JSONL with optional retention and LiteLLM model aliases.
+
+        The optional aliases select managed-file targets, not endpoint credentials.
+        Omit them to keep the standard OpenAI-compatible upload.
+        """
         if expires_after_seconds is not None and (
             type(expires_after_seconds) is not int
             or expires_after_seconds < 3_600
@@ -640,12 +646,28 @@ class BatchAPIClient:
                 value="<redacted>",
                 reason="must be an integer between 3600 and 2592000 seconds",
             )
+        if not isinstance(target_model_names, (list, tuple)) or any(
+            not isinstance(name, str)
+            or not name
+            or name != name.strip()
+            or "," in name
+            or not name.isprintable()
+            for name in target_model_names
+        ):
+            raise ValidationError(
+                field="target_model_names",
+                value="<redacted>",
+                reason="must be a list or tuple of nonempty, comma-free gateway model aliases",
+            )
+        target_field = ",".join(target_model_names)
         file_id = self._resolve_memory_identifier(file_path)
         payload_bytes = await self._load_payload_bytes(file_id)
         creds = self._credentials(endpoint_alias)
 
         data = aiohttp.FormData()
         data.add_field("purpose", purpose)
+        if target_field:
+            data.add_field("target_model_names", target_field)
         if expires_after_seconds is not None:
             data.add_field("expires_after[anchor]", "created_at")
             data.add_field("expires_after[seconds]", str(expires_after_seconds))

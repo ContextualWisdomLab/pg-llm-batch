@@ -482,3 +482,48 @@ async def test_terminal_status_and_metadata_success():
     status = await client.get_batch_status("failed", "default")
     assert status["is_complete"] is True
     assert status["progress_percentage"] == 0
+
+
+@pytest.mark.parametrize("targets", [(), ("gateway/friendly-a", "gateway/friendly-b")])
+def test_submit_sends_only_explicit_managed_file_aliases(monkeypatch, targets):
+    from pg_llm_batch import cli
+
+    payload = '{"custom_id":"r1","body":{"model":"different-provider-deployment"}}\n'
+    monkeypatch.setattr(client_mod, "load_virtual_payload", lambda *_: payload)
+    seen_endpoints = []
+
+    def credentials(alias):
+        seen_endpoints.append(alias)
+        return _creds(alias)
+
+    client = BatchAPIClient("postgresql://x", credentials)
+    session = FakeSession({
+        ("POST", "/files"): FakeResponse(200, {"id": "file-123"}),
+        ("POST", "/batches"): FakeResponse(201, {"id": "batch-xyz", "status": "validating"}),
+    })
+    client._session = session
+    monkeypatch.setattr(cli, "resolve_dsn", lambda _: "postgresql://x")
+    monkeypatch.setattr(cli, "_make_client", lambda _: client)
+    args = ["submit", "--endpoint", "transport-alias", "--file-path", "memory://abc"]
+    for alias in targets:
+        args.extend(["--target-model-name", alias])
+    assert cli.main(args) == 0
+
+    fields = {options["name"]: value for options, _, value in session.calls[0][2]["data"]._fields}
+    expected = {"purpose": "batch", "file": payload.encode("utf-8")}
+    if targets:
+        expected["target_model_names"] = ",".join(targets)
+    assert fields == expected
+    assert seen_endpoints == ["transport-alias", "transport-alias"]
+
+
+@pytest.mark.parametrize("targets", ["raw-secret-like", ("",), ("a,b",), ("a\nb",), (" a",), (1,)])
+async def test_invalid_managed_file_aliases_fail_before_database_and_credentials(monkeypatch, targets):
+    def no_io(*args):
+        pytest.fail("invalid managed-file aliases must fail before I/O")
+
+    monkeypatch.setattr(client_mod, "load_virtual_payload", no_io)
+    client = BatchAPIClient("postgresql://x", no_io)
+    with pytest.raises(ValidationError, match="target_model_names") as error:
+        await client.upload_jsonl("memory://abc", "transport-alias", target_model_names=targets)
+    assert error.value.details["value"] == "<redacted>"
