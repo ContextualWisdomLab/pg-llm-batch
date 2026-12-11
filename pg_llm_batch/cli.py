@@ -233,6 +233,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--endpoint", required=True, help="Endpoint alias")
     p_submit.add_argument("--file-path", required=True, help="memory://<file_id>")
     p_submit.add_argument("--batch-endpoint", default="/v1/chat/completions")
+    p_submit.add_argument(
+        "--target-model-name",
+        action="append",
+        help="LiteLLM managed-file model alias, repeat for multiple targets (not --endpoint)",
+    )
 
     p_poll = sub.add_parser("poll", help="Poll a batch job status once")
     _add_common(p_poll)
@@ -398,9 +403,14 @@ def _run_submit(dsn: str, args: argparse.Namespace) -> int:
         client = _make_client(dsn)
         try:
             async with client as active_client:
-                uploaded = await active_client.upload_jsonl(
-                    args.file_path, args.endpoint
-                )
+                if args.target_model_name:
+                    uploaded = await active_client.upload_jsonl(
+                        args.file_path, args.endpoint, target_model_names=args.target_model_name
+                    )
+                else:
+                    uploaded = await active_client.upload_jsonl(
+                        args.file_path, args.endpoint
+                    )
                 job = await active_client.create_batch_job(
                     uploaded["id"], args.endpoint, endpoint=args.batch_endpoint
                 )
