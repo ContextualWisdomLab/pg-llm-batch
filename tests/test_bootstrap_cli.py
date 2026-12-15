@@ -227,6 +227,7 @@ def test_async_helpers_print_results(monkeypatch, capsys):
         file_path="memory://f1",
         endpoint="default",
         batch_endpoint="/v1/chat/completions",
+        target_model_name=None,
     )
     assert cli._run_submit("postgresql://x", args) == 0
     submit_output = json.loads(capsys.readouterr().out)

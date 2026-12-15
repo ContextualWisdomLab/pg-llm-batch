@@ -233,6 +233,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--endpoint", required=True, help="Endpoint alias")
     p_submit.add_argument("--file-path", required=True, help="memory://<file_id>")
     p_submit.add_argument("--batch-endpoint", default="/v1/chat/completions")
+    p_submit.add_argument(
+        "--target-model-name",
+        action="append",
+        help="LiteLLM managed-file model alias for Batch (not --endpoint)",
+    )
 
     p_poll = sub.add_parser("poll", help="Poll a batch job status once")
     _add_common(p_poll)
@@ -302,6 +307,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 def _dispatch(argv: Optional[List[str]]) -> int:
     """Parse arguments, resolve the DSN, and run the selected subcommand."""
     args = build_parser().parse_args(argv)
+    if args.command == "submit" and len(args.target_model_name or ()) > 1:
+        print("error: LiteLLM managed Batch accepts exactly one --target-model-name", file=sys.stderr)
+        return 2
     dsn = resolve_dsn(getattr(args, "dsn", None))
 
     if args.command == "init-db":
@@ -398,9 +406,14 @@ def _run_submit(dsn: str, args: argparse.Namespace) -> int:
         client = _make_client(dsn)
         try:
             async with client as active_client:
-                uploaded = await active_client.upload_jsonl(
-                    args.file_path, args.endpoint
-                )
+                if args.target_model_name:
+                    uploaded = await active_client.upload_jsonl(
+                        args.file_path, args.endpoint, target_model_names=args.target_model_name
+                    )
+                else:
+                    uploaded = await active_client.upload_jsonl(
+                        args.file_path, args.endpoint
+                    )
                 job = await active_client.create_batch_job(
                     uploaded["id"], args.endpoint, endpoint=args.batch_endpoint
                 )
