@@ -236,7 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument(
         "--target-model-name",
         action="append",
-        help="LiteLLM managed-file model alias, repeat for multiple targets (not --endpoint)",
+        help="LiteLLM managed-file model alias for Batch (not --endpoint)",
     )
 
     p_poll = sub.add_parser("poll", help="Poll a batch job status once")
@@ -307,6 +307,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 def _dispatch(argv: Optional[List[str]]) -> int:
     """Parse arguments, resolve the DSN, and run the selected subcommand."""
     args = build_parser().parse_args(argv)
+    if args.command == "submit" and len(args.target_model_name or ()) > 1:
+        print("error: LiteLLM managed Batch accepts exactly one --target-model-name", file=sys.stderr)
+        return 2
     dsn = resolve_dsn(getattr(args, "dsn", None))
 
     if args.command == "init-db":

@@ -484,7 +484,7 @@ async def test_terminal_status_and_metadata_success():
     assert status["progress_percentage"] == 0
 
 
-@pytest.mark.parametrize("targets", [(), ("gateway/friendly-a", "gateway/friendly-b")])
+@pytest.mark.parametrize("targets", [(), ("gateway/friendly-a",)])
 def test_submit_sends_only_explicit_managed_file_aliases(monkeypatch, targets):
     from pg_llm_batch import cli
 
@@ -527,3 +527,20 @@ async def test_invalid_managed_file_aliases_fail_before_database_and_credentials
     with pytest.raises(ValidationError, match="target_model_names") as error:
         await client.upload_jsonl("memory://abc", "transport-alias", target_model_names=targets)
     assert error.value.details["value"] == "<redacted>"
+
+
+def test_submit_rejects_multiple_managed_aliases_before_io(monkeypatch, capsys):
+    from pg_llm_batch import cli
+
+    def no_io(*args):
+        pytest.fail("multiple managed Batch aliases must fail before I/O")
+
+    monkeypatch.setattr(cli, "resolve_dsn", no_io)
+    monkeypatch.setattr(cli, "_make_client", no_io)
+    args = [
+        "submit", "--endpoint", "transport-alias", "--file-path", "memory://abc",
+        "--target-model-name", "gateway/friendly-a",
+        "--target-model-name", "gateway/friendly-b",
+    ]
+    assert cli.main(args) == 2
+    assert "exactly one --target-model-name" in capsys.readouterr().err
